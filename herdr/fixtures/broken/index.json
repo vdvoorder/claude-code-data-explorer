@@ -1,0 +1,11 @@
+{
+  "format": "data-explorer/1",
+  "terminal": "t9",
+  "session": "7c1d2e4f-0a9b-4c3d-8e2f-5a6b7c8d9e0f",
+  "written": 1793380000000,
+  "shown": null,
+  "results": [
+    {
+      "id": "toolu_01SalesQuery:0#2",
+      "source": "Bash",
+      "query": "duckdb -c \"SELECT region, year, count(*) AS orders, round(sum(amount), 2) AS revenue FROM read_csv('orders.csv') GROUP BY ALL ORDER BY region, year

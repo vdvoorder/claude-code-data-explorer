@@ -1,0 +1,35 @@
+{
+  "format": "data-explorer/1",
+  "terminal": "t9",
+  "session": "7c1d2e4f-0a9b-4c3d-8e2f-5a6b7c8d9e0f",
+  "written": 1793380000000,
+  "shown": null,
+  "results": [
+    {
+      "id": "toolu_01PowerBi#4",
+      "source": "Power BI",
+      "query": "EVALUATE TOPN(250, SUMMARIZECOLUMNS('Date'[Date], 'Area'[Area], \"Orders\", [Orders], \"Margin\", [Margin]))",
+      "isPrimary": true,
+      "columns": [
+        "Date",
+        "Area",
+        "Orders",
+        "Margin"
+      ],
+      "numeric": [
+        false,
+        false,
+        true,
+        true
+      ],
+      "total": 5000,
+      "isTotalMinimum": true,
+      "isCapped": true,
+      "note": "Showing result 1 of 2",
+      "slot": 0,
+      "version": 1793380000000,
+      "rows": 250,
+      "parts": 2
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "format": "data-explorer/1",
+  "terminal": "t9",
+  "session": "7c1d2e4f-0a9b-4c3d-8e2f-5a6b7c8d9e0f",
+  "written": 1793380000000,
+  "shown": "toolu_01SalesQuery:0#2",
+  "results": [
+    {
+      "id": "reply-turn-4-0:0#3",
+      "source": "Claude",
+      "query": "Revenue per region in 2024:",
+      "isPrimary": false,
+      "columns": [
+        "region",
+        "revenue"
+      ],
+      "numeric": [
+        false,
+        true
+      ],
+      "total": 3,
+      "isTotalMinimum": false,
+      "isCapped": false,
+      "note": "",
+      "slot": 0,
+      "version": 1793380000000,
+      "rows": 3,
+      "parts": 1
+    },
+    {
+      "id": "toolu_01SalesQuery:0#2",
+      "source": "Bash",
+      "query": "duckdb -c \"SELECT region, year, count(*) AS orders, round(sum(amount), 2) AS revenue FROM read_csv('orders.csv') GROUP BY ALL ORDER BY region, year\"",
+      "isPrimary": true,
+      "columns": [
+        "region",
+        "year",
+        "orders",
+        "revenue"
+      ],
+      "numeric": [
+        false,
+        true,
+        true,
+        true
+      ],
+      "total": 8,
+      "isTotalMinimum": false,
+      "isCapped": false,
+      "note": "",
+      "slot": 1,
+      "version": 1793379999000,
+      "rows": 8,
+      "parts": 1
+    },
+    {
+      "id": "toolu_01AnscombeRead#1",
+      "source": "File",
+      "query": "C:\\git\\rv\\_scratch\\anscombe\\anscombe.csv",
+      "isPrimary": true,
+      "columns": [
+        "dataset",
+        "x",
+        "y"
+      ],
+      "numeric": [
+        false,
+        true,
+        true
+      ],
+      "total": 44,
+      "isTotalMinimum": false,
+      "isCapped": false,
+      "note": "",
+      "slot": 2,
+      "version": 1793379998000,
+      "rows": 44,
+      "parts": 1
+    }
+  ]
+}

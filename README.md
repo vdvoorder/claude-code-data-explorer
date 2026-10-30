@@ -6,7 +6,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Claude_Code-%E2%89%A5_2.1.306-D97757?logo=claude&logoColor=fff" alt="Claude Code 2.1.306 or newer">
-  <img src="https://img.shields.io/badge/version-0.1.0-blue" alt="Version">
+  <img src="https://img.shields.io/badge/version-0.2.0-blue" alt="Version">
   <img src="https://img.shields.io/badge/type-mod-6f42c1" alt="Claude Code mod">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="License">
 </p>
@@ -73,6 +73,12 @@ Change the setting with `/plugin configure data-explorer@claude-code-data-explor
 ```yaml
 Open on a new table:  on | off
 ```
+
+## Herdr panel
+
+When Claude Code runs inside a Herdr terminal, the mod also writes the tables the Data pane holds to a folder for that terminal, which the Data tab of the Herdr app reads. The folder is `%LOCALAPPDATA%\data-explorer\live\<terminal>\` on Windows and `~/.local/state/data-explorer/live/<terminal>/` (or under `$XDG_STATE_HOME`) on Linux and macOS; its format is in [herdr/FORMAT.md](herdr/FORMAT.md). Outside a Herdr terminal the mod writes no file.
+
+To install the Data tab in the Herdr app, see [herdr/README.md](herdr/README.md).
 
 ## Considerations
 

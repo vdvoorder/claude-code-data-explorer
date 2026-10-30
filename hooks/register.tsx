@@ -1,9 +1,11 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, RenderSurface } from 'claude-code'
+import type { EngineInterface, Register, RenderSurface, Timer } from 'claude-code'
 
 import type { QueryPanel, QueryReload, QueryResult, QueryTable, QueryView } from '../types'
 import { captionOf, findTables } from './find'
 import type { Format, Found, TextKind } from './find'
+import { INDEX_FILE, LIVE_INTERVAL, assignSlots, fingerprintOf, indexText, liveEntry, liveFile, liveIndex, liveParts, liveTarget, partFile } from './live'
+import type { LiveEntry, LiveHeld, LiveTarget } from './live'
 import { STORE_CAP, TABLE_FILE, parseFile, parsePowerBi } from './parse'
 import { parseXlsx } from './xlsx'
 import {
@@ -57,6 +59,7 @@ const PRIMARY_FORMATS: Format[] = ['box', 'grid', 'psql', 'pandas', 'delimited']
 const FILE_LIMIT = 4 * 1024 * 1024
 const HISTORY = 12
 const HISTORY_ROWS = 300000
+const LIVE_SLOTS = HISTORY + 1
 const ACCENT = 'claude'
 const BAR = 'subtle'
 const CONTROL_WIDTH = 16
@@ -88,6 +91,13 @@ const FILE_TOOL_DESCRIPTION = [
 let pageRows = 10
 let loads = 0
 let opensOnTable = true
+
+let live: Promise<LiveTarget | null> | null = null
+let liveTimer: Timer | null = null
+let lastWrite = Number.NEGATIVE_INFINITY
+let writing: Promise<void> = Promise.resolve()
+const onDiskSlots: (LiveHeld | null)[] = Array.from({ length: LIVE_SLOTS }, () => null)
+const cleared = new Set<string>()
 
 type Ran = { deny?: unknown; isError?: unknown; result?: unknown; text?: unknown }
 
@@ -197,6 +207,112 @@ function kept(results: QueryResult[], keep: string): QueryResult[] {
   return list
 }
 
+function stamp($: EngineInterface): Promise<number> {
+  return $.clock.now().catch(() => Date.now())
+}
+
+async function findLive($: EngineInterface): Promise<LiveTarget | null> {
+  const terminal = await $.env.get('HC_TERMINAL_ID')
+  if (terminal === undefined) return null
+  return liveTarget({
+    terminal,
+    os: await $.env.get('OS'),
+    localAppData: await $.env.get('LOCALAPPDATA'),
+    xdgStateHome: await $.env.get('XDG_STATE_HOME'),
+    home: await $.env.get('HOME'),
+  })
+}
+
+function liveOf($: EngineInterface): Promise<LiveTarget | null> {
+  live ??= findLive($).catch(() => null)
+  return live
+}
+
+async function writeFiles($: EngineInterface, target: LiveTarget): Promise<void> {
+  const results = (await read($, resultsAtom)).filter(result => !cleared.has(result.id))
+  const slots = assignSlots(
+    results.map(result => result.id),
+    onDiskSlots.map(slot => slot?.id ?? null),
+    LIVE_SLOTS,
+  )
+  const entries: LiveEntry[] = []
+  for (const [n, result] of results.entries()) {
+    const slot = slots[n]
+    if (slot === null || slot === undefined) continue
+    const fingerprint = fingerprintOf(result)
+    let onDisk = onDiskSlots[slot]
+    if (!onDisk || onDisk.id !== result.id || onDisk.fingerprint !== fingerprint) {
+      onDiskSlots[slot] = null
+      const parts = liveParts(result.id, result.rows)
+      for (const [k, text] of parts.texts.entries()) await $.fs.write(liveFile(target, partFile(slot, k)), text)
+      onDisk = { id: result.id, fingerprint, version: parts.version, rows: parts.rows, parts: parts.texts.length }
+      onDiskSlots[slot] = onDisk
+    }
+    entries.push(liveEntry(result, onDisk, slot))
+  }
+  const index = liveIndex({
+    terminal: target.terminal,
+    session: await $.session.id(),
+    written: await stamp($),
+    shown: await read($, shownAtom),
+    results: entries,
+  })
+  await $.fs.write(liveFile(target, INDEX_FILE), indexText(index))
+}
+
+function writeLive($: EngineInterface): Promise<void> {
+  const run = writing
+    .then(async () => {
+      const target = await liveOf($)
+      if (target !== null) await writeFiles($, target)
+    })
+    .catch(() => undefined)
+  writing = run
+  return run
+}
+
+async function scheduleLive($: EngineInterface): Promise<void> {
+  if ((await liveOf($)) === null) return
+  const at = await stamp($)
+  if (liveTimer !== null) return
+  const wait = lastWrite + LIVE_INTERVAL - at
+  if (wait <= 0) {
+    lastWrite = at
+    void writeLive($)
+    return
+  }
+  liveTimer = $.clock.after(wait, () => {
+    liveTimer = null
+    lastWrite = at + wait
+    void writeLive($)
+  })
+}
+
+function markLive($: EngineInterface): Promise<void> {
+  return scheduleLive($).catch(() => undefined)
+}
+
+async function flushLive($: EngineInterface): Promise<void> {
+  const pending = liveTimer
+  liveTimer = null
+  pending?.cancel()
+  if ((await liveOf($)) === null) return
+  lastWrite = await stamp($)
+  await writeLive($)
+}
+
+async function clearLive($: EngineInterface): Promise<void> {
+  if ((await liveOf($)) === null) return
+  const results = await read($, resultsAtom)
+  const at = await stamp($)
+  for (const result of results) cleared.add(result.id)
+  const pending = liveTimer
+  liveTimer = null
+  pending?.cancel()
+  lastWrite = at
+  await scheduleLive($)
+}
+
 async function shownResult($: EngineInterface): Promise<QueryResult | null> {
   const id = await read($, shownAtom)
   if (id === '') return null
@@ -230,6 +346,8 @@ async function showResult($: EngineInterface, result: QueryResult, keepsView: bo
     await update($, panelAtom, () => 'table' as QueryPanel)
     await update($, firstColumnAtom, () => 0)
   }
+  cleared.delete(result.id)
+  void markLive($)
 }
 
 async function reveal($: EngineInterface, result: QueryResult): Promise<void> {
@@ -241,7 +359,10 @@ async function store($: EngineInterface, capture: Capture, placement: Placement,
   const results = await read($, resultsAtom)
   const current = await shownResult($)
   const twin = placement === 'auto' ? results.find(entry => entry.source === capture.source && sameData(entry, capture.table)) : undefined
-  if (twin && twin.id === current?.id) return
+  if (twin && twin.id === current?.id) {
+    if (cleared.delete(twin.id)) void markLive($)
+    return
+  }
   loads += 1
   const result: QueryResult = twin ?? {
     ...capture.table,
@@ -259,6 +380,8 @@ async function store($: EngineInterface, capture: Capture, placement: Placement,
   await update($, unseenAtom, unseen => unseen.filter(id => ids.has(id)))
   if (!isShown) {
     if (ids.has(result.id)) await update($, unseenAtom, unseen => [result.id, ...unseen.filter(id => id !== result.id)])
+    cleared.delete(result.id)
+    void markLive($)
     return
   }
   await showResult($, result, placement === 'keep', current)
@@ -368,9 +491,17 @@ export const register: Register = (on, options) => {
         required: ['path'],
       },
     })
+    void markLive($)
 
     return next(e)
   })
+
+  on('session.end', async ($, e, next) => {
+    if (e.reason === 'clear') await clearLive($).catch(() => undefined)
+    else await flushLive($).catch(() => undefined)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: FILE_TOOL_NAME }, async ($, e) => {
     const input = e as unknown as { path?: unknown; tool_use_id?: unknown }

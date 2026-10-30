@@ -1,6 +1,6 @@
 {
   "name": "data-explorer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Shows the tables Claude Code runs into (query results, CSV, JSON and Excel files, tables in command output, tool results, web pages, replies and your messages) in a pane with sort, filter, grouping, data bars and copy",
   "types": "./types/index.d.ts",
   "author": {
