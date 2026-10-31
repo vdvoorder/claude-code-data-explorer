@@ -114,7 +114,7 @@ The decisions behind the Data pane, each with its reason and the alternatives th
 
 ## Which table the pane shows
 
-- Decision: query results and data files are primary: box, grid, psql, pandas and delimited tables from Bash or PowerShell, Power BI results, and table files. They open the pane, unless the Open on a new table setting is off. Tables in replies, messages, documents, web pages, listings and other tools' JSON are secondary: they never open the pane.
+- Decision: query results and data files are primary: box, grid, psql, pandas and delimited tables from Bash or PowerShell, Power BI results, and table files. They open the pane, unless the Open on a new table setting is off or the session runs in a Herdr terminal. In a Herdr terminal the Data tab of the Herdr app shows the same tables, so a pane in the terminal would show them twice; there a result opens nothing, and only a pane opened with `/data-explorer` follows new results. Tables in replies, messages, documents, web pages, listings and other tools' JSON are secondary: they never open the pane.
 - A new table takes the pane only while the user has not changed the view (default view, table showing). Otherwise it waits in the list. Reason: a capture must not take away a table the user is working on.
 - A secondary table never replaces a primary one. Reason: Claude's reply often repeats a few rows of the query result as a markdown table; the full result is what the user explores.
 - The same table from the same source again (same columns, row count, first and last row) adds nothing.

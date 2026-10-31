@@ -62,10 +62,18 @@ function standIns(
   on: Parameters<TestBody>[1],
   session: { id: string },
   write: (path: string, text: string) => void,
+  opened: string[] = [],
 ): void {
   on('command.register', () => ({ value: { command: 'data-explorer' } }))
   on('tool.register', () => ({ value: { tool: 'mcp__data-explorer__show_file' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.open', (_, e) => {
+    opened.push(e.id)
+
+    return { value: { isPlaced: true } }
+  })
+  on('ui.panes', () => ({
+    value: [...new Set(opened)].map(id => ({ id, title: 'Data', isShown: true, isFocused: false, isPlaced: true })),
+  }))
   on('ui.status', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
@@ -414,6 +422,43 @@ test('outside a Herdr terminal the mod writes no file', async ($, on) => {
   await clock.advance(1000)
 
   expect(writes).toEqual([])
+})
+
+test('in a Herdr terminal a query result does not open the pane, and once /data-explorer opened it the pane follows new results', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000 })
+  const writes: Written[] = []
+  const opened: string[] = []
+
+  mock.env(on, HERDR_ON_WINDOWS)
+  standIns(on, { id: 'session-1' }, recorder(clock, writes), opened)
+
+  await startSession($)
+  await bash($, 'q1')
+  await clock.advance(300)
+
+  expect(opened).toEqual([])
+  expect(lastIndex(writes).results).toHaveLength(1)
+
+  await $.command.run({ command: 'data-explorer', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } })
+
+  expect(opened).toEqual(['data-explorer'])
+
+  await bash($, 'q2')
+
+  expect(opened).toEqual(['data-explorer', 'data-explorer'])
+})
+
+test('outside a Herdr terminal a query result opens the pane', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000 })
+  const opened: string[] = []
+
+  mock.env(on, { OS: 'Windows_NT', LOCALAPPDATA: 'C:\\Users\\ruben\\AppData\\Local' })
+  standIns(on, { id: 'session-1' }, recorder(clock, []), opened)
+
+  await startSession($)
+  await bash($, 'q1')
+
+  expect(opened).toEqual(['data-explorer'])
 })
 
 test('a live file that cannot be written leaves the session and the pane as they were', async ($, on) => {

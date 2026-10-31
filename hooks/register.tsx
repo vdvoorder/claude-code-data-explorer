@@ -350,7 +350,13 @@ async function showResult($: EngineInterface, result: QueryResult, keepsView: bo
   void markLive($)
 }
 
+async function isOpen($: EngineInterface): Promise<boolean> {
+  const panes = await $.ui.panes().catch(() => [])
+  return panes.some(pane => pane.id === PANE)
+}
+
 async function reveal($: EngineInterface, result: QueryResult): Promise<void> {
+  if ((await liveOf($)) !== null && !(await isOpen($))) return
   const opened = await $.ui.open({ id: PANE, title: TITLE, columns: paneColumns(result) })
   $.ui.status(opened.isPlaced ? undefined : WAITING)
 }

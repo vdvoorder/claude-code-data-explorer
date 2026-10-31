@@ -76,7 +76,7 @@ Open on a new table:  on | off
 
 ## Herdr panel
 
-When Claude Code runs inside a Herdr terminal, the mod also writes the tables the Data pane holds to a folder for that terminal, which the Data tab of the Herdr app reads. The folder is `%LOCALAPPDATA%\data-explorer\live\<terminal>\` on Windows and `~/.local/state/data-explorer/live/<terminal>/` (or under `$XDG_STATE_HOME`) on Linux and macOS; its format is in [herdr/FORMAT.md](herdr/FORMAT.md). Outside a Herdr terminal the mod writes no file.
+When Claude Code runs inside a Herdr terminal, the mod also writes the tables the Data pane holds to a folder for that terminal, which the Data tab of the Herdr app reads. The folder is `%LOCALAPPDATA%\data-explorer\live\<terminal>\` on Windows and `~/.local/state/data-explorer/live/<terminal>/` (or under `$XDG_STATE_HOME`) on Linux and macOS; its format is in [herdr/FORMAT.md](herdr/FORMAT.md). Outside a Herdr terminal the mod writes no file. In a Herdr terminal the Data pane does not open by itself, so the tables are not shown twice; `/data-explorer` still opens it, and an open pane follows new results.
 
 To install the Data tab in the Herdr app, see [herdr/README.md](herdr/README.md).
 

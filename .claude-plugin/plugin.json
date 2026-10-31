@@ -19,7 +19,7 @@
     "open": {
       "type": "string",
       "title": "Open on a new table",
-      "description": "on: the Data pane opens when Claude runs a query or reads a data file; in the terminal it shows once the window is at least 144 columns wide. off: tables still collect in the pane, which opens only when you run /data-explorer or Claude shows a file with its show_file tool.",
+      "description": "on: the Data pane opens when Claude runs a query or reads a data file; in the terminal it shows once the window is at least 144 columns wide, and in a Herdr terminal it stays closed, because the Herdr app shows the tables in its Data tab. off: tables still collect in the pane, which opens only when you run /data-explorer or Claude shows a file with its show_file tool.",
       "default": "on",
       "options": [
         "on",
