@@ -1,5 +1,6 @@
 import { MISSING, MIN_WIDTH, ROWS_NAME, columnKinds, copyText, formatNumber, groupKeys, isNarrowed, roleOf, shownName, shownOrder } from "./view.js";
 import { cellOf, columnOf, rowsOf } from "./table.js";
+import { NUMERIC_WIDEST, WIDEST, ems, emsBetween } from "./metrics.js";
 
 const NAN = /^-?nan$/i;
 const DATE_VALUE = /^\d{4}-\d{2}-\d{2}/;
@@ -83,6 +84,34 @@ function* widthOf(table, column) {
       } else if (n + Math.floor((n - 1) / 3) > width) {
         const cell = cellOf(col, r);
         const shown = missing(cell) ? MISSING.length : formatNumber(cell).length;
+        if (shown > width) width = shown;
+      }
+    }
+    return width;
+  });
+}
+
+function* emWidthOf(table, column) {
+  return yield* memo(table.cols[column], "ems", table.kinds[column] ?? "text", function* () {
+    const kind = table.kinds[column] ?? "text";
+    const col = table.cols[column];
+    const most = kind === "measure" ? NUMERIC_WIDEST : WIDEST;
+    let width = ems(MISSING);
+    for (let r = 0; r < col.n; r++) {
+      if (r % CHUNK === CHUNK - 1) yield;
+      if (col.nulls[r] === 1) continue;
+      const from = col.starts[r];
+      const to = col.starts[r + 1] - 1;
+      const n = to - from;
+      if (n === 0) continue;
+      if (kind !== "measure") {
+        if (n * most > width) {
+          const shown = emsBetween(col.text, from, to);
+          if (shown > width) width = shown;
+        }
+      } else if ((n + Math.floor((n - 1) / 3)) * most > width) {
+        const cell = col.text.slice(from, to);
+        const shown = ems(missing(cell) ? MISSING : formatNumber(cell));
         if (shown > width) width = shown;
       }
     }
@@ -492,11 +521,14 @@ function* groupedTable(result, view, matched) {
 
 function* widthsOf(table) {
   const widths = [];
+  const measured = [];
   for (let c = 0; c < table.columns.length; c++) {
     widths.push(yield* widthOf(table, c));
     yield;
+    measured.push(yield* emWidthOf(table, c));
+    yield;
   }
-  return widths;
+  return { widths, ems: measured };
 }
 
 function wholeKey(view) {
@@ -514,12 +546,12 @@ function* computeSteps(result, view) {
   yield;
   if (!view.group) {
     const table = { columns: result.columns, numeric: result.numeric, kinds, cols: data.cols, n: data.n };
-    const widths = yield* widthsOf(table);
+    const { widths, ems: measured } = yield* widthsOf(table);
     const kept = yield* sortSteps(table, matched, view.sort);
-    return { table, order: view.order, kept, matched: matched.length, widths };
+    return { table, order: view.order, kept, matched: matched.length, widths, ems: measured };
   }
   const table = yield* groupedTable(result, view, matched);
-  let widths = yield* widthsOf(table);
+  let { widths, ems: measured } = yield* widthsOf(table);
   if (isNarrowed(view)) {
     const store = cache(data, "whole");
     let whole = store.get(wholeKey(view));
@@ -528,10 +560,11 @@ function* computeSteps(result, view) {
       whole = yield* widthsOf(all);
       store.set(wholeKey(view), whole);
     }
-    widths = widths.map((width, c) => Math.max(width, whole[c] ?? 0));
+    widths = widths.map((width, c) => Math.max(width, whole.widths[c] ?? 0));
+    measured = measured.map((width, c) => Math.max(width, whole.ems[c] ?? 0));
   }
   const kept = yield* sortSteps(table, every(table.n), view.sort);
-  return { table, order: shownOrder(result, view), kept, matched: matched.length, widths };
+  return { table, order: shownOrder(result, view), kept, matched: matched.length, widths, ems: measured };
 }
 
 export async function compute(result, view, tick) {
@@ -571,6 +604,7 @@ export function cell(table, r, c) {
 export const testing = {
   kindOf: (result, column) => now(kindOf(result, column)),
   widthOf: (table, column) => now(widthOf(table, column)),
+  emWidthOf: (table, column) => now(emWidthOf(table, column)),
   matchRows: (result, view) => now(matchSteps(result, view)),
   groupTableNow: (result, view, matched) => now(groupedTable(result, view, Int32Array.from(matched))),
 };

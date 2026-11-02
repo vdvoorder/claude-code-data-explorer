@@ -31,6 +31,8 @@ herdr-app check ~/.config/herdr-app/mods/data-explorer
 
 Copy `mod.json` first. Herdr docks a new mod folder into the shown layout the first time it sees it, unless `mod.json` already says `"place": "none"`. When `HERDR_APP_HOME` is set, copy the folder into its `mods` folder instead. The check prints `check passed` when the panel loads.
 
+The panel draws its table in IBM Plex Sans and its title in Bricolage Grotesque when Herdr has those fonts (for example as `.ttf` files in `~/.config/herdr-app/fonts/`); without them it uses the terminal font for the table and the interface font for the title. The icons are IBM Carbon icons under the Apache License 2.0, in `herdr/CARBON-ICONS-LICENSE`.
+
 Herdr does not place the panel by itself. In your own copy of the Herdr layout (Herdr's layouts are read-only, so clone `main` first with `herdr-app do layout.clone '{"name":"main","as":"my-layout"}'`), add `{ "id": "data", "type": "block", "content": { "mod": "data-explorer" } }` to the children of the `panel-body` stack. A button for it goes in your copy of the tab bar mod, like the Trace button in the trace-waterfall panel's README, with the icon `mods/data-explorer/data.svg`.
 
 Herdr reloads a saved layout or mod at once; `herdr-app status` lists an error when an edit does not load. To update the panel, copy the files again. To remove it, delete the folder, the `data` block and the button.

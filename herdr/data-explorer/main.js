@@ -1,18 +1,15 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { focused, notify, panes, props, settings, spaces, theme, watchFolder } from "herdr";
+import { focused, fonts, notify, panes, props, settings, spaces, theme, watchFolder } from "herdr";
 import {
-  GAP,
   MEASURES,
   MISSING,
   bringToFront,
   canAggregate,
   countText,
-  fitColumns,
   footerText,
   formatNumber,
   freshView,
-  headLabel,
   hideColumn,
   isDefaultView,
   isDescendingFirst,
@@ -29,18 +26,27 @@ import {
 } from "./view.js";
 import { cell as cellAt, changeSource, compute, copyTable } from "./engine.js";
 import { firstFolder, inFolder, isTerminalName, liveFolder, readIndex, readRows } from "./live.js";
+import { ems } from "./metrics.js";
 
-const TEXT = 12;
-const CHAR = TEXT * 0.6;
-const ROW = 20;
-const LINE = 28;
+const TEXT = 13;
+const SMALL = 12;
+const HEAD = 12;
+const ROW = 22;
+const LINE = 30;
 const BUTTON = 24;
-const PAD = 12;
+const PAD = 14;
+const RADIUS = 2;
+const SPACE = 16;
+const ARROW = 14;
+const MIN_COLUMN = 24;
+const HEADING = "Bricolage Grotesque";
+const TABLE_FONT = "IBM Plex Sans";
+const MONO_CHAR = 0.6;
 const RECHECK = 10000;
 const RETRY = 5000;
 const SETTLE = 120;
 const KEEP_ROWS = 300000;
-const CONTROL = 13;
+const CONTROL = Math.ceil(Math.max(ems("Default view"), ems("99 changes")) * TEXT) + 20;
 const ICONS = "mods/data-explorer";
 const GROUP_OPTIONS = ["off", "group", ...MEASURES.filter((measure) => measure !== "off")];
 const SHELL = /^(Bash|PowerShell)( in a subagent)?$/;
@@ -85,6 +91,14 @@ function displayCell(cell, kind) {
   return kind === "measure" ? formatNumber(cell ?? "") : cell ?? "";
 }
 
+function installedFonts() {
+  return typeof fonts === "function" ? fonts() : [];
+}
+
+function headingFont(all) {
+  return all.find((name) => name === HEADING) ?? all.find((name) => name.startsWith(`${HEADING} `)) ?? null;
+}
+
 function sortWords(kind) {
   return SORT_WORDS[kind] ?? SORT_WORDS.number;
 }
@@ -92,6 +106,9 @@ function sortWords(kind) {
 export default class DataExplorer extends View {
   init(_props, cx) {
     this.width = 368;
+    const all = installedFonts();
+    this.heading = headingFont(all);
+    this.measures = all.includes(TABLE_FONT);
     this.terminal = null;
     this.lastFocused = null;
     this.folder = null;
@@ -538,10 +555,10 @@ export default class DataExplorer extends View {
           .max_w(Math.max(220, this.width - 2 * PAD))
           .p(4)
           .mt(2)
-          .rounded(6)
+          .rounded(RADIUS)
           .border_1()
           .border_color(t.border)
-          .bg(t.raised ?? t.chrome)
+          .bg(t.popover ?? t.chrome)
           .shadow_md()
           .text_size(TEXT)
           .text_color(t.foreground)
@@ -550,7 +567,7 @@ export default class DataExplorer extends View {
   }
 
   menuHeading(t, text) {
-    return div().px(8).pt(6).pb(2).text_size(11).text_color(t.dim).child(text);
+    return div().px(8).pt(6).pb(2).text_size(SMALL).text_color(t.muted).child(text);
   }
 
   menuItem(t, id, label, onPress, options = {}) {
@@ -562,7 +579,7 @@ export default class DataExplorer extends View {
       .py(2)
       .gap(8)
       .items_center()
-      .rounded(4)
+      .rounded(RADIUS)
       .text_color(enabled ? t.foreground : t.dim)
       .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => {
@@ -571,13 +588,17 @@ export default class DataExplorer extends View {
         onPress(cx);
         cx.notify();
       })
-      .child(div().w(10).flex_none().child(options.checked ? "✓" : ""))
-      .child(div().flex_1().min_w(0).whitespace_normal().when(options.checked === true, (el) => el.font_weight(700)).child(label))
-      .when(options.detail !== undefined, (el) => el.child(div().flex_none().text_color(t.dim).child(options.detail)));
+      .child(div().w(14).flex_none().when(options.checked === true, (el) => el.child(this.icon("checkmark", 14))))
+      .child(div().flex_1().min_w(0).whitespace_normal().when(options.checked === true, (el) => el.font_semibold()).child(label))
+      .when(options.detail !== undefined, (el) => el.child(div().flex_none().text_color(t.muted).child(options.detail)));
+  }
+
+  icon(name, size = 16) {
+    return svg(`${ICONS}/${name}.svg`).size(size).flex_none();
   }
 
   sentence(t, text) {
-    return div().px(PAD + 2).py(8).text_color(t.muted).whitespace_normal().child(text);
+    return div().px(PAD).py(8).text_color(t.muted).whitespace_normal().child(text);
   }
 
   button(t, id, label, onPress, options = {}) {
@@ -585,11 +606,11 @@ export default class DataExplorer extends View {
     return h_flex()
       .id(id)
       .h(BUTTON)
-      .px(CHAR)
+      .px(8)
       .gap(4)
       .items_center()
       .flex_none()
-      .rounded(4)
+      .rounded(RADIUS)
       .border_1()
       .border_color(options.ink ? t.foreground : t.border)
       .whitespace_nowrap()
@@ -601,7 +622,7 @@ export default class DataExplorer extends View {
         if (enabled && onPress) onPress(cx);
       })
       .child(label)
-      .when(options.chevron === true, (el) => el.child(svg(`${ICONS}/chevron-down.svg`).size(12).flex_none()));
+      .when(options.chevron === true, (el) => el.child(this.icon("chevron-down", 14)));
   }
 
   iconButton(t, id, icon, tooltip, onPress, enabled) {
@@ -612,16 +633,15 @@ export default class DataExplorer extends View {
       .flex_none()
       .items_center()
       .justify_center()
-      .rounded(4)
+      .rounded(RADIUS)
       .text_color(enabled ? t.muted : t.dim)
-      .opacity(enabled ? 1 : 0.45)
       .tooltip(tooltip)
       .accessibility_label(tooltip)
       .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)))
       .on_click((_e, cx) => {
         if (enabled) onPress(cx);
       })
-      .child(svg(`${ICONS}/${icon}.svg`).size(16));
+      .child(this.icon(icon));
   }
 
   plain(t, id, label, onPress, options = {}) {
@@ -632,12 +652,11 @@ export default class DataExplorer extends View {
       .flex()
       .items_center()
       .flex_none()
-      .rounded(3)
+      .rounded(RADIUS)
       .whitespace_nowrap()
       .when(options.width !== undefined, (el) => el.w(options.width).justify_center())
-      .when(options.width === undefined, (el) => el.px(CHAR / 2))
+      .when(options.width === undefined, (el) => el.px(4))
       .text_color(!enabled ? t.dim : options.ink ? t.foreground : t.muted)
-      .when(!enabled, (el) => el.opacity(0.4))
       .when(options.underline === true, (el) => el.underline())
       .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)))
       .on_click((_e, cx) => {
@@ -656,17 +675,17 @@ export default class DataExplorer extends View {
       .items_center()
       .border_b(1)
       .border_color(t.border)
-      .child(div().flex_1().font_semibold().text_size(13).child("Data"))
+      .child(div().flex_1().when(this.heading !== null, (el) => el.font_family(this.heading)).font_weight(600).text_size(15).child("Data"))
       .when(controls !== null, (el) => el.children(controls));
   }
 
   question(t, terminal) {
     return div()
       .flex_none()
-      .px(14)
-      .pt(6)
-      .text_size(11)
-      .text_color(t.dim)
+      .px(PAD)
+      .pt(8)
+      .text_size(SMALL)
+      .text_color(t.muted)
       .whitespace_normal()
       .tooltip(`Herdr terminal ${terminal}`)
       .child(`Tables Claude ran into in ${this.where(terminal)}, to sort, filter and group.`);
@@ -746,7 +765,7 @@ export default class DataExplorer extends View {
       this.button(t, "data-view-state", controlLabel, (cx) => this.togglePanel("changes", cx), {
         enabled: changes.length > 0,
         ink: changes.length > 0,
-        width: CONTROL * CHAR,
+        width: CONTROL,
         tooltip: changes.length > 0 ? "List the changes to the view, each with its own clear button" : "The table shows the result as it came in",
       }),
     ];
@@ -759,20 +778,34 @@ export default class DataExplorer extends View {
 
     const shownView = done.view;
     const { table, order, kept, matched, widths } = done.value;
+    const measured = done.value.ems ?? [];
+    const tableFont = this.measures ? TABLE_FONT : String(settings()?.font_family ?? "JetBrains Mono");
     const kinds = table.kinds;
     const rowsAt = rowsColumn(result);
     const name = (c) => table.columns[c] ?? `column ${c + 1}`;
-    const bodyPx = Math.max(0, this.width - 2 - 2 * PAD);
-    const bodyColumns = Math.max(20, Math.floor(bodyPx / CHAR));
-    const { fitting, past } = fitColumns(order, widths, bodyColumns);
+    const bodyPx = Math.max(0, this.width - 2 * PAD);
+    const columnPx = (c) =>
+      this.measures
+        ? Math.max(MIN_COLUMN, Math.ceil((measured[c] ?? 1) * TEXT) + 2, Math.ceil(ems(name(c), true) * HEAD) + ARROW + 4)
+        : Math.max(MIN_COLUMN, Math.ceil((widths[c] ?? 9) * TEXT * MONO_CHAR) + 2);
+    const fitting = [];
+    const past = [];
+    let used = 0;
+    for (const c of order) {
+      const room = columnPx(c) + (fitting.length > 0 ? SPACE : 0);
+      if (past.length === 0 && (used + room <= bodyPx || fitting.length === 0)) {
+        fitting.push(c);
+        used += room;
+      } else past.push(c);
+    }
     const hiddenItems = changes.filter((item) => item.key.startsWith("clear-hidden-"));
     const scope = scopeText(result, shownView, matched, kept.length);
     const note = result.note === "" ? "" : `${result.note}.`;
     const mono = String(settings()?.font_family ?? "JetBrains Mono");
-    const cellPx = (c, i) => (widths[c] ?? 9) * CHAR + (i < fitting.length - 1 ? GAP * CHAR : 0);
+    const cellPx = (c, i) => columnPx(c) + (i > 0 ? SPACE : 0);
     const alignEnd = (c) => (kinds[c] ?? "text") !== "text";
 
-    const line = () => h_flex().h(LINE).flex_none().items_center().gap(GAP * CHAR).min_w(0).overflow_hidden();
+    const line = () => h_flex().h(LINE).flex_none().items_center().gap(8).min_w(0).overflow_hidden();
 
     const tablesLabel = plural(index.results.length, "table", "tables");
     const picker = this.popover(
@@ -788,7 +821,7 @@ export default class DataExplorer extends View {
       { anchor: "top_right", width: Math.min(320, Math.max(220, this.width - 2 * PAD)) },
     );
 
-    const wrapping = () => h_flex().flex_wrap().flex_none().min_h(LINE).items_center().gap_x(CHAR).min_w(0);
+    const wrapping = () => h_flex().flex_wrap().flex_none().min_h(LINE).items_center().gap_x(8).min_w(0);
     const status = wrapping()
       .child(
         div()
@@ -798,7 +831,7 @@ export default class DataExplorer extends View {
           .whitespace_normal()
           .tooltip(note === "" ? scope : `${scope} ${note}`)
           .child(scope.split(/(?<=\.) /)[0])
-          .when(note !== "", (el) => el.child(div().text_color(t.dim).child(note))),
+          .when(note !== "", (el) => el.child(div().text_color(t.muted).child(note))),
       )
       .child(div().flex_1())
       .child(picker);
@@ -811,7 +844,9 @@ export default class DataExplorer extends View {
         .min_w(0)
         .overflow_hidden()
         .whitespace_nowrap()
-        .text_color(t.dim)
+        .font_family(mono)
+        .text_size(SMALL)
+        .text_color(t.muted)
         .when(query !== "", (el) => el.tooltip(query))
         .when(SHELL.test(result.source), (el) => el.text_ellipsis_start())
         .when(!SHELL.test(result.source), (el) => el.text_ellipsis())
@@ -823,17 +858,18 @@ export default class DataExplorer extends View {
         .id("data-filter")
         .flex_1()
         .min_w(0)
-        .h(BUTTON)
-        .pl(CHAR)
+        .h(BUTTON + 4)
+        .pl(8)
         .items_center()
-        .rounded(4)
+        .rounded(RADIUS)
         .border_1()
-        .border_color(this.typing ? t.foreground : t.border)
+        .border_color(this.typing ? t.foreground : t.input ?? t.border)
+        .bg(t.surface ?? t.chrome)
         .cursor_text()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .child(Input.new(this.input).flex_1().h_full().text_size(TEXT).text_color(t.foreground))
         .child(
-          this.plain(t, "data-clear", "×", (cx) => this.clearFilter(cx), { enabled: view.filter !== "", width: 3 * CHAR })
+          this.plain(t, "data-clear", this.icon("close"), (cx) => this.clearFilter(cx), { enabled: view.filter !== "", width: BUTTON + 4 })
             .tooltip(view.filter !== "" ? "Clear the filter" : "The filter is empty")
             .accessibility_label("Clear the filter"),
         ),
@@ -850,13 +886,13 @@ export default class DataExplorer extends View {
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded(3)
+        .rounded(RADIUS)
         .border_1()
         .border_color(enabled ? t.muted : t.dim)
-        .text_size(11)
-        .child(on ? "✓" : "");
+        .text_color(enabled ? t.foreground : t.dim)
+        .when(on, (el) => el.child(this.icon("checkmark", 12)));
     const arrow = (id, glyph, tip, onPress, enabled) =>
-      this.plain(t, id, glyph, onPress, { enabled, width: BUTTON }).tooltip(enabled ? tip : `${tip}: not possible here`);
+      this.plain(t, id, this.icon(glyph, 14), onPress, { enabled, width: BUTTON }).tooltip(enabled ? tip : `${tip}: not possible here`);
     const shownRow = (c, at) => {
       const canHide = c !== rowsAt && view.order.length > 1;
       return h_flex()
@@ -872,7 +908,7 @@ export default class DataExplorer extends View {
             .px(6)
             .gap(8)
             .items_center()
-            .rounded(4)
+            .rounded(RADIUS)
             .when(canHide, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
             .tooltip(canHide ? `Hide ${name(c)}` : `${name(c)} stays shown`)
             .on_click((_e, cx) => {
@@ -884,8 +920,8 @@ export default class DataExplorer extends View {
         .when(past.includes(c) && c !== rowsAt, (el) =>
           el.child(this.plain(t, `data-front-${c}`, "show first", (cx) => this.change((v) => bringToFront(v, c), cx), { ink: true }).tooltip(`${name(c)} is past the panel's edge; move it to the front`)),
         )
-        .child(arrow(`data-up-${c}`, "↑", "Move left", (cx) => this.change((v) => moveColumn(result, v, c, -1), cx), c !== rowsAt && at > 0))
-        .child(arrow(`data-down-${c}`, "↓", "Move right", (cx) => this.change((v) => moveColumn(result, v, c, 1), cx), c !== rowsAt && at < listed.length - 1));
+        .child(arrow(`data-up-${c}`, "arrow-up", "Move left", (cx) => this.change((v) => moveColumn(result, v, c, -1), cx), c !== rowsAt && at > 0))
+        .child(arrow(`data-down-${c}`, "arrow-down", "Move right", (cx) => this.change((v) => moveColumn(result, v, c, 1), cx), c !== rowsAt && at < listed.length - 1));
     };
     const hiddenRow = (item) =>
       h_flex()
@@ -894,7 +930,7 @@ export default class DataExplorer extends View {
         .px(6)
         .gap(8)
         .items_center()
-        .rounded(4)
+        .rounded(RADIUS)
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
         .tooltip("Show this column again")
@@ -930,27 +966,38 @@ export default class DataExplorer extends View {
       .flex_none()
       .items_center()
       .overflow_hidden()
+      .border_b(1)
+      .border_color(t.border)
+      .font_family(tableFont)
       .children(
         fitting.map((c, i) => {
           const kind = kinds[c] ?? "text";
           const sorted = shownView.sort?.column === c;
           const words = sortWords(kind === "measure" || kind === "code" ? "number" : kind);
           const next = sorted ? !shownView.sort.isDescending : isDescendingFirst(kind);
+          const mark = div()
+            .w(ARROW)
+            .flex_none()
+            .flex()
+            .items_center()
+            .when(!alignEnd(c), (el) => el.justify_end())
+            .when(sorted, (el) => el.child(this.icon(shownView.sort.isDescending ? "arrow-down" : "arrow-up", 12)));
+          const label = div().child(name(c));
           return h_flex()
             .w(cellPx(c, i))
             .flex_none()
             .items_center()
-            .pr(i < fitting.length - 1 ? GAP * CHAR : 0)
+            .when(i > 0, (el) => el.pl(SPACE))
             .when(alignEnd(c), (el) => el.justify_end())
             .child(
-              div()
+              h_flex()
                 .id(`data-sort-${c}`)
                 .h(BUTTON)
-                .flex()
                 .items_center()
-                .rounded(3)
+                .rounded(RADIUS)
                 .whitespace_nowrap()
-                .font_weight(700)
+                .text_size(HEAD)
+                .font_semibold()
                 .text_color(sorted ? t.foreground : t.muted)
                 .cursor_pointer()
                 .hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -960,7 +1007,7 @@ export default class DataExplorer extends View {
                   const descending = now.sort?.column === c ? !now.sort.isDescending : isDescendingFirst(kind);
                   this.change((v) => ({ ...v, sort: { column: c, isDescending: descending } }), cx);
                 })
-                .child(headLabel(name(c), kind, shownView, c)),
+                .children(alignEnd(c) ? [mark, label] : [label, mark]),
             );
         }),
       );
@@ -979,15 +1026,16 @@ export default class DataExplorer extends View {
             return div()
               .w(cellPx(c, i))
               .flex_none()
-              .pr(i < fitting.length - 1 ? GAP * CHAR : 0)
+              .when(i > 0, (el) => el.pl(SPACE))
               .overflow_hidden()
               .when(kind !== "text", (el) => el.text_right())
-              .when(isMissing(cell) || kind === "date", (el) => el.text_color(t.dim))
+              .when(kind === "date", (el) => el.text_color(t.muted))
+              .when(isMissing(cell), (el) => el.text_color(t.dim))
               .child(displayCell(cell, kind));
           }),
         );
 
-    const body = v_flex().flex_1().min_h(0).font_family(mono);
+    const body = v_flex().flex_1().min_h(0);
     let content;
     let footer = "";
     if (panel === "changes" && changes.length > 0) {
@@ -998,10 +1046,10 @@ export default class DataExplorer extends View {
         .gap(2)
         .overflow_y_scrollbar()
         .child(h_flex().h(LINE).flex_none().items_center().child(this.button(t, "data-back", "Back to table", (cx) => this.backToTable(cx))))
-        .child(div().pt(4).pb(2).text_size(11).text_color(t.dim).child("Changes to the view, oldest first; × takes one back."))
+        .child(div().pt(4).pb(2).text_size(SMALL).text_color(t.muted).child("Changes to the view, oldest first; × takes one back."))
         .children(
           changes.map((item) =>
-            this.plain(t, `data-${item.key}`, `× ${item.text}`, (cx) => this.change(item.clear, cx), { ink: true }).tooltip("Take back this change only"),
+            this.plain(t, `data-${item.key}`, h_flex().gap(6).items_center().child(this.icon("close", 14)).child(item.text), (cx) => this.change(item.clear, cx), { ink: true }).tooltip("Take back this change only"),
           ),
         )
         .child(div().h(6))
@@ -1018,18 +1066,18 @@ export default class DataExplorer extends View {
             .h(LINE)
             .flex_none()
             .items_center()
-            .gap(GAP * CHAR)
+            .gap(8)
             .child(this.button(t, "data-back", "Back to table", (cx) => this.backToTable(cx)))
             .child(this.button(t, "data-ungroup", "ungroup", (cx) => this.change((v) => ungroup(result, v), cx), { enabled: view.group !== null })),
         )
-        .child(div().pt(4).pb(2).text_size(11).text_color(t.dim).whitespace_normal().child("For each column, pick group to group by it, or what to show of it per group. Off leaves it out."))
+        .child(div().pt(4).pb(2).text_size(SMALL).text_color(t.muted).whitespace_normal().child("For each column, pick group to group by it, or what to show of it per group. Off leaves it out."))
         .children(
           listed.map((c) => {
             const role = roleOf(view, c);
             return v_flex()
               .flex_none()
               .pt(6)
-              .child(div().text_color(view.hidden.includes(c) ? t.dim : t.foreground).font_weight(700).whitespace_normal().child(result.columns[c] ?? ""))
+              .child(div().text_color(view.hidden.includes(c) ? t.muted : t.foreground).font_semibold().whitespace_normal().child(result.columns[c] ?? ""))
               .child(
                 h_flex()
                   .flex_wrap()
@@ -1051,9 +1099,9 @@ export default class DataExplorer extends View {
           }),
         );
     } else if (result.rows.length === 0) {
-      content = div().text_color(t.dim).child("The table has no rows.");
+      content = div().py(8).text_color(t.muted).child("The table has no rows.");
     } else if (kept.length === 0) {
-      content = div().text_color(t.dim).child("No row matches the filter.");
+      content = div().py(8).text_color(t.muted).child("No row matches the filter.");
     } else {
       const range = this.range;
       footer = footerText(range.start, Math.min(range.end, kept.length) - range.start, kept.length);
@@ -1063,6 +1111,7 @@ export default class DataExplorer extends View {
         .min_h(0)
         .h(kept.length * ROW)
         .relative()
+        .font_family(tableFont)
         .child(
           v_virtual_list(
             "data-rows",
@@ -1087,7 +1136,6 @@ export default class DataExplorer extends View {
         .px(PAD)
         .pt(4)
         .pb(4)
-        .font_family(mono)
         .child(status)
         .child(queryLine)
         .child(filterLine)
@@ -1097,7 +1145,7 @@ export default class DataExplorer extends View {
           body
             .child(content)
             .when(panel !== "group" && !(panel === "changes" && changes.length > 0), (el) =>
-              el.child(div().h(LINE).flex_none().flex().items_center().text_color(t.dim).whitespace_nowrap().child(footer)).child(div().flex_1().min_h(0)),
+              el.child(div().h(LINE).flex_none().flex().items_center().text_size(SMALL).text_color(t.muted).whitespace_nowrap().child(footer)).child(div().flex_1().min_h(0)),
             ),
         ),
     );

@@ -144,4 +144,13 @@ The Data tab of the Herdr app shows the same tables, and the same sort, filter, 
 - The status line shows the first sentence of the scope text: source, row count, complete or capped. The full scope text, with the filter and the grouping, shows on hover; the filter is also in the field below it and the grouping in the table and in "N changes". The status line and the button line wrap at a narrow panel instead of cutting text. The query line stays one line, cut at the edge, with the whole query on hover.
 - The × that clears the filter sits inside the field, at its right end, where a search field has it.
 - The group list puts each column name on a line of its own with its eight options below it, wrapping, so every option shows at the default width. One sentence above the list says how to read it. Reason: on one line the name and eight options ran past the panel's edge at 368 px.
-- Buttons and list rows are 24 px high, the dv-cds minimum for a click target. Disabled buttons are drawn at 40 % opacity.
+- Buttons and list rows are 24 px high, the dv-cds minimum for a click target. A disabled control takes the theme's disabled colour (`dim`), and only a disabled control does; hints, the question sentence and the footer take `muted`, which stays readable.
+
+### Look
+
+On 02/11/2026 the panel took the Avanseer look of dv-cds (`looks/avanseer.md`), the look of Ruben's own apps.
+
+- Type: interface text and the table in IBM Plex Sans, the query in the terminal's monospace font, the panel title in Bricolage Grotesque SemiBold. Plex Sans has tabular figures, so right-aligned numbers line up. Each font is used only when Herdr lists it in `fonts()`; the title falls back to the interface font.
+- Column widths come from Plex Sans's own glyph widths (`herdr/data-explorer/metrics.js`, made from the font files), not from a character count, because Herdr's script API has no call that measures text. The engine keeps the widest shown cell per column, in em, next to the character width (`emWidthOf`), and only measures a cell that could be wider than the widest so far. Without Plex Sans the table falls back to the terminal font and character widths. Rejected alternative: a fixed 0.6 em per character in Plex Sans. Plex Sans averages about 0.52 em for lowercase, but capitals such as W and M run to 0.9 em, so a name in capitals would be cut at the column's edge.
+- Shape: 2 px corners on buttons, fields and pop-ups; a hairline under the column heads; no row lines.
+- Icons: IBM Carbon (Apache-2.0, `herdr/CARBON-ICONS-LICENSE`), the icon family of the look, at 16 px; the sort arrow is a Carbon arrow in a space every head keeps for it, on the inner side of the label.

@@ -1,10 +1,11 @@
 import { deepStrictEqual, strictEqual } from 'node:assert/strict'
 
 import type { QueryResult, QueryView } from '../types'
-import { columnKinds, copyText, freshView, groupTable, rowMatches, shown, shownLayout, sortRows, sourceTable, tableLayout, viewChanges } from '../hooks/view'
+import { MISSING, columnKinds, copyText, formatNumber, freshView, groupTable, isMissing, rowMatches, shown, shownLayout, sortRows, sourceTable, tableLayout, viewChanges } from '../hooks/view'
 import { changeSource, compute, copyTable, sortIndexes, testing } from './data-explorer/engine.js'
 import { COLUMNS, NUMERIC, largeRows } from './fixtures/large-rows.js'
 import { builder, rowsOf, tableOf } from './data-explorer/table.js'
+import { ems } from './data-explorer/metrics.js'
 
 const tick = async () => undefined
 const checks: { name: string; run: () => void | Promise<void> }[] = []
@@ -75,6 +76,19 @@ for (const [name, result] of [['tricky', tricky], ['large', large]] as const) {
   check(`${name}: widths`, () => {
     const table = sourceOf(result)
     deepStrictEqual(table.columns.map((_, c) => testing.widthOf(table, c)), tableLayout(table).widths)
+  })
+
+  check(`${name}: measured widths`, () => {
+    const table = sourceOf(result)
+    const measured = table.columns.map((_, c) => testing.emWidthOf(table, c))
+    const widest = table.columns.map((_, c) =>
+      result.rows.reduce((most, row) => {
+        const cell = row[c]
+        const text = isMissing(cell) ? MISSING : table.kinds[c] === 'measure' ? formatNumber(cell ?? '') : (cell ?? '')
+        return Math.max(most, ems(text))
+      }, ems(MISSING)),
+    )
+    deepStrictEqual(measured, widest)
   })
 
   check(`${name}: sort`, () => {
