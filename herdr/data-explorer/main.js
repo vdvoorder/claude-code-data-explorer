@@ -1,5 +1,5 @@
-import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
+import { View, div, svg } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, Popover, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { focused, notify, panes, props, settings, spaces, theme, watchFolder } from "herdr";
 import {
   GAP,
@@ -7,9 +7,7 @@ import {
   MISSING,
   bringToFront,
   canAggregate,
-  columnsText,
   countText,
-  cycleSort,
   fitColumns,
   footerText,
   formatNumber,
@@ -35,13 +33,15 @@ import { firstFolder, inFolder, isTerminalName, liveFolder, readIndex, readRows 
 const TEXT = 12;
 const CHAR = TEXT * 0.6;
 const ROW = 20;
-const LINE = 24;
+const LINE = 28;
+const BUTTON = 24;
 const PAD = 12;
 const RECHECK = 10000;
 const RETRY = 5000;
 const SETTLE = 120;
 const KEEP_ROWS = 300000;
-const CONTROL = 16;
+const CONTROL = 13;
+const ICONS = "mods/data-explorer";
 const GROUP_OPTIONS = ["off", "group", ...MEASURES.filter((measure) => measure !== "off")];
 const SHELL = /^(Bash|PowerShell)( in a subagent)?$/;
 const BUILD = Math.random();
@@ -57,6 +57,13 @@ const SENTENCES = {
   empty: "No table yet. Tables Claude runs into show up here: query results, CSV, JSON and Excel files, tables in command output, tool results and web pages, and tables in your messages and Claude's replies.",
   incomplete: "The rows of this table are still being written. The panel reads them again when the files change.",
   stalled: "The panel stopped while it read this table. It reads it again when the files change.",
+};
+
+const SORT_WORDS = {
+  text: ["Sort A to Z", "Sort Z to A"],
+  date: ["Sort oldest first", "Sort newest first"],
+  year: ["Sort oldest first", "Sort newest first"],
+  number: ["Sort low to high", "Sort high to low"],
 };
 
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();
@@ -78,6 +85,10 @@ function displayCell(cell, kind) {
   return kind === "measure" ? formatNumber(cell ?? "") : cell ?? "";
 }
 
+function sortWords(kind) {
+  return SORT_WORDS[kind] ?? SORT_WORDS.number;
+}
+
 export default class DataExplorer extends View {
   init(_props, cx) {
     this.width = 368;
@@ -90,8 +101,9 @@ export default class DataExplorer extends View {
     this.follow = new Map();
     this.views = new Map();
     this.panels = new Map();
-    this.undos = new Map();
+    this.histories = new Map();
     this.tries = new Map();
+    this.menu = null;
     this.done = null;
     this.want = null;
     this.shown = null;
@@ -107,7 +119,7 @@ export default class DataExplorer extends View {
       const value = this.input.value();
       if (value === this.inputValue) return;
       this.inputValue = value;
-      this.change((view) => ({ ...view, filter: value }), cx);
+      this.change((view) => ({ ...view, filter: value }), cx, "typing");
     });
     this.input.on("focus", (_e, cx) => {
       this.typing = true;
@@ -115,6 +127,7 @@ export default class DataExplorer extends View {
     });
     this.input.on("blur", (_e, cx) => {
       this.typing = false;
+      if (this.shown) this.historyOf(this.shown.key).last = null;
       cx.notify();
     });
     this.start(cx);
@@ -264,7 +277,7 @@ export default class DataExplorer extends View {
     const pane = panes().find((one) => one.terminal === terminal);
     const space = pane ? spaces().find((one) => one.tabs.some((tab) => tab.id === pane.tab)) : undefined;
     const tab = space?.tabs.find((one) => one.id === pane.tab);
-    return space && tab ? `${space.name} / ${tab.name} (${terminal})` : terminal;
+    return space && tab ? `${space.name} / ${tab.name}` : terminal;
   }
 
   shownId(terminal, index) {
@@ -365,16 +378,58 @@ export default class DataExplorer extends View {
     });
   }
 
-  change(fn, cx) {
+  historyOf(key) {
+    let history = this.histories.get(key);
+    if (!history) {
+      history = { past: [], future: [], last: null };
+      this.histories.set(key, history);
+    }
+    return history;
+  }
+
+  settle(shown, view, cx) {
+    this.views.set(shown.key, view);
+    this.setInput(view.filter);
+    if (isDefaultView(shown.result, view) && this.panels.get(shown.terminal) === "changes") this.panels.set(shown.terminal, "table");
+    cx.notify();
+  }
+
+  change(fn, cx, kind = "other") {
     const shown = this.shown;
     if (!shown) return;
-    const before = shown.view;
+    const before = this.views.get(shown.key) ?? shown.view;
     const after = fn(before);
     if (viewSignature(after) === viewSignature(before)) return;
+    const history = this.historyOf(shown.key);
+    if (!(kind === "typing" && history.last === "typing")) history.past.push(before);
+    history.future = [];
+    history.last = kind;
     this.views.set(shown.key, after);
-    this.undos.delete(shown.key);
+    if (kind !== "typing") this.setInput(after.filter);
     if (isDefaultView(shown.result, after) && this.panels.get(shown.terminal) === "changes") this.panels.set(shown.terminal, "table");
     cx.notify();
+  }
+
+  undo(cx) {
+    const shown = this.shown;
+    if (!shown) return;
+    const history = this.historyOf(shown.key);
+    const before = history.past.pop();
+    if (!before) return;
+    history.future.push(this.views.get(shown.key) ?? shown.view);
+    history.last = null;
+    this.settle(shown, before, cx);
+  }
+
+  redo(cx) {
+    const shown = this.shown;
+    if (!shown) return;
+    const history = this.historyOf(shown.key);
+    const after = history.future.pop();
+    if (!after) return;
+    history.past.push(this.views.get(shown.key) ?? shown.view);
+    history.last = null;
+    this.settle(shown, after, cx);
   }
 
   setInput(value) {
@@ -390,6 +445,7 @@ export default class DataExplorer extends View {
     const shown = this.shown;
     if (!shown) return;
     this.panels.set(shown.terminal, this.panel(shown.terminal) === target ? "table" : target);
+    this.menu = null;
     cx.notify();
   }
 
@@ -402,6 +458,7 @@ export default class DataExplorer extends View {
 
   pick(entry, cx) {
     const shown = this.shown;
+    this.menu = null;
     if (!shown) return;
     const index = this.entries.get(shown.terminal)?.index;
     if (!index) return;
@@ -413,25 +470,12 @@ export default class DataExplorer extends View {
   reset(cx) {
     const shown = this.shown;
     if (!shown) return;
-    this.undos.set(shown.key, shown.view);
-    this.views.set(shown.key, freshView(shown.result));
+    this.change(() => freshView(shown.result), cx, "reset");
     this.panels.set(shown.terminal, "table");
-    this.setInput("");
-    cx.notify();
-  }
-
-  undoReset(cx) {
-    const shown = this.shown;
-    const undo = shown ? this.undos.get(shown.key) : undefined;
-    if (!shown || !undo) return;
-    this.views.set(shown.key, undo);
-    this.undos.delete(shown.key);
-    this.setInput(undo.filter);
     cx.notify();
   }
 
   clearFilter(cx) {
-    this.setInput("");
     this.change((view) => ({ ...view, filter: "" }), cx);
     this.input.focus();
   }
@@ -457,7 +501,14 @@ export default class DataExplorer extends View {
   }
 
   key(e, cx) {
-    if (e.key === "escape" && this.typing) {
+    const command = e.modifiers?.control || e.modifiers?.platform;
+    if (command && !this.typing && e.key === "z" && !e.modifiers.shift) {
+      this.undo(cx);
+      cx.stop_propagation();
+    } else if (command && !this.typing && (e.key === "y" || (e.key === "z" && e.modifiers.shift))) {
+      this.redo(cx);
+      cx.stop_propagation();
+    } else if (e.key === "escape" && this.typing) {
       this.typing = false;
       this.focus.focus();
       cx.stop_propagation();
@@ -468,37 +519,116 @@ export default class DataExplorer extends View {
     }
   }
 
+  setMenu(id, open, cx) {
+    if (open) this.menu = id;
+    else if (this.menu === id) this.menu = null;
+    cx.notify();
+  }
+
+  popover(t, id, trigger, items, options = {}) {
+    return Popover.new(id)
+      .anchor(options.anchor ?? "top_left")
+      .open(this.menu === id)
+      .on_open_change((open, cx) => this.setMenu(id, open, cx))
+      .trigger(trigger)
+      .content(
+        v_flex()
+          .id(`${id}-menu`)
+          .min_w(options.width ?? 200)
+          .max_w(Math.max(220, this.width - 2 * PAD))
+          .p(4)
+          .mt(2)
+          .rounded(6)
+          .border_1()
+          .border_color(t.border)
+          .bg(t.raised ?? t.chrome)
+          .shadow_md()
+          .text_size(TEXT)
+          .text_color(t.foreground)
+          .children(items),
+      );
+  }
+
+  menuHeading(t, text) {
+    return div().px(8).pt(6).pb(2).text_size(11).text_color(t.dim).child(text);
+  }
+
+  menuItem(t, id, label, onPress, options = {}) {
+    const enabled = options.enabled !== false;
+    return h_flex()
+      .id(id)
+      .min_h(BUTTON)
+      .px(8)
+      .py(2)
+      .gap(8)
+      .items_center()
+      .rounded(4)
+      .text_color(enabled ? t.foreground : t.dim)
+      .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .on_click((_e, cx) => {
+        if (!enabled) return;
+        this.menu = null;
+        onPress(cx);
+        cx.notify();
+      })
+      .child(div().w(10).flex_none().child(options.checked ? "✓" : ""))
+      .child(div().flex_1().min_w(0).whitespace_normal().when(options.checked === true, (el) => el.font_weight(700)).child(label))
+      .when(options.detail !== undefined, (el) => el.child(div().flex_none().text_color(t.dim).child(options.detail)));
+  }
+
   sentence(t, text) {
-    return div().p(PAD + 2).text_color(t.muted).child(text);
+    return div().px(PAD + 2).py(8).text_color(t.muted).whitespace_normal().child(text);
   }
 
   button(t, id, label, onPress, options = {}) {
     const enabled = options.enabled !== false;
-    return div()
+    return h_flex()
       .id(id)
-      .h(LINE - 2)
+      .h(BUTTON)
       .px(CHAR)
-      .flex()
+      .gap(4)
       .items_center()
       .flex_none()
       .rounded(4)
       .border_1()
-      .border_color(t.border)
+      .border_color(options.ink ? t.foreground : t.border)
       .whitespace_nowrap()
       .text_color(enabled ? (options.ink ? t.foreground : t.muted) : t.dim)
       .when(options.width !== undefined, (el) => el.w(options.width).justify_center())
       .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)))
+      .when(options.tooltip !== undefined, (el) => el.tooltip(options.tooltip))
+      .on_click((_e, cx) => {
+        if (enabled && onPress) onPress(cx);
+      })
+      .child(label)
+      .when(options.chevron === true, (el) => el.child(svg(`${ICONS}/chevron-down.svg`).size(12).flex_none()));
+  }
+
+  iconButton(t, id, icon, tooltip, onPress, enabled) {
+    return div()
+      .id(id)
+      .size(BUTTON)
+      .flex()
+      .flex_none()
+      .items_center()
+      .justify_center()
+      .rounded(4)
+      .text_color(enabled ? t.muted : t.dim)
+      .opacity(enabled ? 1 : 0.45)
+      .tooltip(tooltip)
+      .accessibility_label(tooltip)
+      .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)))
       .on_click((_e, cx) => {
         if (enabled) onPress(cx);
       })
-      .child(label);
+      .child(svg(`${ICONS}/${icon}.svg`).size(16));
   }
 
   plain(t, id, label, onPress, options = {}) {
     const enabled = options.enabled !== false;
     return div()
       .id(id)
-      .h(options.height ?? LINE - 2)
+      .min_h(BUTTON)
       .flex()
       .items_center()
       .flex_none()
@@ -507,12 +637,39 @@ export default class DataExplorer extends View {
       .when(options.width !== undefined, (el) => el.w(options.width).justify_center())
       .when(options.width === undefined, (el) => el.px(CHAR / 2))
       .text_color(!enabled ? t.dim : options.ink ? t.foreground : t.muted)
+      .when(!enabled, (el) => el.opacity(0.4))
       .when(options.underline === true, (el) => el.underline())
       .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)))
       .on_click((_e, cx) => {
         if (enabled) onPress(cx);
       })
       .child(label);
+  }
+
+  header(t, controls) {
+    return h_flex()
+      .min_h(42)
+      .flex_none()
+      .px(14)
+      .py(6)
+      .gap(4)
+      .items_center()
+      .border_b(1)
+      .border_color(t.border)
+      .child(div().flex_1().font_semibold().text_size(13).child("Data"))
+      .when(controls !== null, (el) => el.children(controls));
+  }
+
+  question(t, terminal) {
+    return div()
+      .flex_none()
+      .px(14)
+      .pt(6)
+      .text_size(11)
+      .text_color(t.dim)
+      .whitespace_normal()
+      .tooltip(`Herdr terminal ${terminal}`)
+      .child(`Tables Claude ran into in ${this.where(terminal)}, to sort, filter and group.`);
   }
 
   render(cx) {
@@ -522,6 +679,7 @@ export default class DataExplorer extends View {
     const terminal = this.wanted();
     if (terminal !== this.terminal) {
       this.terminal = terminal;
+      this.menu = null;
       this.reload(cx);
     }
     this.shown = null;
@@ -541,31 +699,19 @@ export default class DataExplorer extends View {
           this.width = size.width;
           cx.notify();
         }
-      })
-      .child(
-        h_flex()
-          .min_h(42)
-          .flex_none()
-          .px(14)
-          .py(6)
-          .gap(8)
-          .items_center()
-          .border_b(1)
-          .border_color(t.border)
-          .child(div().font_semibold().text_size(13).child("Data"))
-          .child(div().flex_1().min_w(0).text_right().text_color(t.dim).child(terminal ? this.where(terminal) : "")),
-      );
+      });
+    const bare = (...children) => root.child(this.header(t, null)).children(children);
 
-    if (!terminal) return root.child(this.sentence(t, SENTENCES.none));
-    if (terminal.includes("/")) return root.child(this.sentence(t, SENTENCES.remote));
-    if (!isTerminalName(terminal)) return root.child(this.sentence(t, SENTENCES.bad));
+    if (!terminal) return bare(this.sentence(t, SENTENCES.none));
+    if (terminal.includes("/")) return bare(this.sentence(t, SENTENCES.remote));
+    if (!isTerminalName(terminal)) return bare(this.sentence(t, SENTENCES.bad));
     const entry = this.entries.get(terminal);
-    if (entry === undefined) return root;
-    if (entry.state === "missing") return root.child(this.sentence(t, SENTENCES.missing));
-    if (entry.state === "format") return root.child(this.sentence(t, `The tables of this terminal have a format this panel does not read: ${entry.format}.`));
-    if (!entry.index) return root.child(this.sentence(t, SENTENCES.unreadable));
+    if (entry === undefined) return bare(this.question(t, terminal));
+    if (entry.state === "missing") return bare(this.question(t, terminal), this.sentence(t, SENTENCES.missing));
+    if (entry.state === "format") return bare(this.question(t, terminal), this.sentence(t, `The tables of this terminal have a format this panel does not read: ${entry.format}.`));
+    if (!entry.index) return bare(this.question(t, terminal), this.sentence(t, SENTENCES.unreadable));
     const index = entry.index;
-    if (index.results.length === 0) return root.child(this.sentence(t, SENTENCES.empty));
+    if (index.results.length === 0) return bare(this.question(t, terminal), this.sentence(t, SENTENCES.empty));
 
     const id = this.shownId(terminal, index);
     const meta = index.results.find((one) => one.id === id);
@@ -575,7 +721,7 @@ export default class DataExplorer extends View {
     if (!held) {
       const failed = this.failed.get(key) === meta.version;
       const text = failed ? (this.stalled === key ? SENTENCES.stalled : SENTENCES.incomplete) : `Reading ${plural(meta.count, "row", "rows")} of ${meta.source}…`;
-      return root.child(this.sentence(t, text));
+      return bare(this.question(t, terminal), this.sentence(t, text));
     }
     held.used = Date.now();
     const { slot, version, count, parts, ...rest } = meta;
@@ -585,14 +731,31 @@ export default class DataExplorer extends View {
     if (!validView(stored, result)) this.views.set(key, view);
     if (this.shownKey !== key) {
       this.shownKey = key;
+      this.menu = null;
       this.setInput(view.filter);
     }
     this.shown = { key, terminal, result, view, index };
 
+    const history = this.historyOf(key);
+    const changes = viewChanges(changeSource(result), view);
+    const controlLabel = changes.length === 0 ? "Default view" : `${changes.length} ${changes.length === 1 ? "change" : "changes"}`;
+    const panel = this.panel(terminal);
+    const controls = [
+      this.iconButton(t, "data-undo", "undo", history.past.length > 0 ? "Undo the last change to the view (Ctrl+Z)" : "Nothing to undo", (cx) => this.undo(cx), history.past.length > 0),
+      this.iconButton(t, "data-redo", "redo", history.future.length > 0 ? "Redo the change you undid (Ctrl+Y)" : "Nothing to redo", (cx) => this.redo(cx), history.future.length > 0),
+      this.button(t, "data-view-state", controlLabel, (cx) => this.togglePanel("changes", cx), {
+        enabled: changes.length > 0,
+        ink: changes.length > 0,
+        width: CONTROL * CHAR,
+        tooltip: changes.length > 0 ? "List the changes to the view, each with its own clear button" : "The table shows the result as it came in",
+      }),
+    ];
+    const framed = (...children) => root.child(this.header(t, controls)).child(this.question(t, terminal)).children(children);
+
     const signature = viewSignature(view);
     const done = this.done && this.done.key === key && this.done.data === held.data ? this.done : null;
     if (!done || done.signature !== signature) this.request({ key, result, view, signature }, cx);
-    if (!done) return root.child(this.sentence(t, this.error ? `The table could not be prepared: ${this.error}` : `Preparing ${plural(result.rows.length, "row", "rows")}…`));
+    if (!done) return framed(this.sentence(t, this.error ? `The table could not be prepared: ${this.error}` : `Preparing ${plural(result.rows.length, "row", "rows")}…`));
 
     const shownView = done.view;
     const { table, order, kept, matched, widths } = done.value;
@@ -602,11 +765,7 @@ export default class DataExplorer extends View {
     const bodyPx = Math.max(0, this.width - 2 - 2 * PAD);
     const bodyColumns = Math.max(20, Math.floor(bodyPx / CHAR));
     const { fitting, past } = fitColumns(order, widths, bodyColumns);
-    const panel = this.panel(terminal);
-    const changes = viewChanges(changeSource(result), view);
-    const undo = this.undos.get(key);
-    const canUndo = undo !== undefined && isDefaultView(result, view);
-    const controlLabel = canUndo ? "Undo reset" : changes.length === 0 ? "Default view" : `${changes.length} ${changes.length === 1 ? "change" : "changes"}`;
+    const hiddenItems = changes.filter((item) => item.key.startsWith("clear-hidden-"));
     const scope = scopeText(result, shownView, matched, kept.length);
     const note = result.note === "" ? "" : `${result.note}.`;
     const mono = String(settings()?.font_family ?? "JetBrains Mono");
@@ -615,79 +774,156 @@ export default class DataExplorer extends View {
 
     const line = () => h_flex().h(LINE).flex_none().items_center().gap(GAP * CHAR).min_w(0).overflow_hidden();
 
-    const status = line().child(
-      h_flex()
-        .id("data-status")
+    const tablesLabel = plural(index.results.length, "table", "tables");
+    const picker = this.popover(
+      t,
+      "data-tables",
+      this.button(t, "data-tables-button", tablesLabel, null, { chevron: true, ink: this.menu === "data-tables", tooltip: "Pick another table Claude ran into" }),
+      [
+        this.menuHeading(t, "Newest first"),
+        ...index.results.map((one, n) =>
+          this.menuItem(t, `data-table-${n}`, entryLabel(one), (cx) => this.pick(one, cx), { checked: one.id === result.id }),
+        ),
+      ],
+      { anchor: "top_right", width: Math.min(320, Math.max(220, this.width - 2 * PAD)) },
+    );
+
+    const wrapping = () => h_flex().flex_wrap().flex_none().min_h(LINE).items_center().gap_x(CHAR).min_w(0);
+    const status = wrapping()
+      .child(
+        div()
+          .id("data-status")
+          .min_w(0)
+          .py(4)
+          .whitespace_normal()
+          .tooltip(note === "" ? scope : `${scope} ${note}`)
+          .child(scope.split(/(?<=\.) /)[0])
+          .when(note !== "", (el) => el.child(div().text_color(t.dim).child(note))),
+      )
+      .child(div().flex_1())
+      .child(picker);
+
+    const query = oneLine(result.query);
+    const queryLine = line().child(
+      div()
+        .id("data-query")
         .flex_1()
         .min_w(0)
         .overflow_hidden()
         .whitespace_nowrap()
-        .tooltip(note === "" ? scope : `${scope} ${note}`)
-        .child(div().flex_shrink(1).min_w(0).truncate().child(scope))
-        .when(note !== "", (el) => el.child(div().flex_shrink(1).min_w(0).ml(CHAR).truncate().text_color(t.dim).child(note))),
+        .text_color(t.dim)
+        .when(query !== "", (el) => el.tooltip(query))
+        .when(SHELL.test(result.source), (el) => el.text_ellipsis_start())
+        .when(!SHELL.test(result.source), (el) => el.text_ellipsis())
+        .child(query === "" ? " " : query),
     );
 
-    const query = oneLine(result.query);
-    const tablesLabel = plural(index.results.length, "table", "tables");
-    const queryLine = line()
-      .child(
-        div()
-          .flex_1()
-          .min_w(0)
-          .overflow_hidden()
-          .whitespace_nowrap()
-          .text_color(t.dim)
-          .when(SHELL.test(result.source), (el) => el.text_ellipsis_start())
-          .when(!SHELL.test(result.source), (el) => el.text_ellipsis())
-          .child(query === "" ? " " : query),
-      )
-      .child(this.button(t, "data-tables", tablesLabel, (cx) => this.togglePanel("tables", cx), { ink: panel === "tables" }));
-
-    const filterLine = line()
-      .child(
-        div()
-          .id("data-filter")
-          .flex_1()
-          .min_w(0)
-          .h(LINE - 2)
-          .px(CHAR)
-          .flex()
-          .items_center()
-          .rounded(4)
-          .border_1()
-          .border_color(this.typing ? t.foreground : t.border)
-          .cursor_text()
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .child(Input.new(this.input).flex_1().h_full().text_size(TEXT).text_color(t.foreground)),
-      )
-      .child(
-        this.plain(t, "data-clear", "×", (cx) => this.clearFilter(cx), { enabled: view.filter !== "", width: 3 * CHAR })
-          .tooltip("Clear the filter")
-          .accessibility_label("Clear the filter"),
-      );
-
-    const buttons = line()
-      .gap(CHAR)
-      .child(this.button(t, "data-group", "group rows", (cx) => this.togglePanel("group", cx), { ink: panel === "group" }))
-      .child(this.button(t, "data-copy", copying ? "copying…" : "copy table", (cx) => this.copy(cx), { enabled: !copying }))
-      .child(
-        this.button(
-          t,
-          "data-view-state",
-          controlLabel,
-          (cx) => (canUndo ? this.undoReset(cx) : this.togglePanel("changes", cx)),
-          { enabled: canUndo || changes.length > 0, ink: changes.length > 0 || canUndo, width: CONTROL * CHAR },
+    const filterLine = line().child(
+      h_flex()
+        .id("data-filter")
+        .flex_1()
+        .min_w(0)
+        .h(BUTTON)
+        .pl(CHAR)
+        .items_center()
+        .rounded(4)
+        .border_1()
+        .border_color(this.typing ? t.foreground : t.border)
+        .cursor_text()
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .child(Input.new(this.input).flex_1().h_full().text_size(TEXT).text_color(t.foreground))
+        .child(
+          this.plain(t, "data-clear", "×", (cx) => this.clearFilter(cx), { enabled: view.filter !== "", width: 3 * CHAR })
+            .tooltip(view.filter !== "" ? "Clear the filter" : "The filter is empty")
+            .accessibility_label("Clear the filter"),
         ),
-      );
+    );
 
-    const columnsLine = line()
-      .gap(CHAR)
-      .child(div().flex_none().text_color(t.dim).whitespace_nowrap().child(columnsText(order.length, past)))
-      .children(
-        past.map((c) =>
-          this.plain(t, `data-front-${c}`, name(c), (cx) => this.change((v) => bringToFront(v, c), cx), { enabled: c !== rowsAt }),
-        ),
-      );
+    const listed = view.group ? order : view.order;
+    const total = listed.length + hiddenItems.length;
+    const fitted = listed.filter((c) => !past.includes(c)).length;
+    const columnsLabel = fitted === total ? plural(total, "column", "columns") : `${countText(fitted)} of ${plural(total, "column", "columns")}`;
+    const box = (on, enabled) =>
+      div()
+        .size(14)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(3)
+        .border_1()
+        .border_color(enabled ? t.muted : t.dim)
+        .text_size(11)
+        .child(on ? "✓" : "");
+    const arrow = (id, glyph, tip, onPress, enabled) =>
+      this.plain(t, id, glyph, onPress, { enabled, width: BUTTON }).tooltip(enabled ? tip : `${tip}: not possible here`);
+    const shownRow = (c, at) => {
+      const canHide = c !== rowsAt && view.order.length > 1;
+      return h_flex()
+        .min_h(BUTTON)
+        .gap(2)
+        .items_center()
+        .child(
+          h_flex()
+            .id(`data-colrow-${c}`)
+            .flex_1()
+            .min_w(0)
+            .min_h(BUTTON)
+            .px(6)
+            .gap(8)
+            .items_center()
+            .rounded(4)
+            .when(canHide, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
+            .tooltip(canHide ? `Hide ${name(c)}` : `${name(c)} stays shown`)
+            .on_click((_e, cx) => {
+              if (canHide) this.change((v) => hideColumn(v, c), cx);
+            })
+            .child(box(true, canHide))
+            .child(div().flex_1().min_w(0).whitespace_normal().child(name(c))),
+        )
+        .when(past.includes(c) && c !== rowsAt, (el) =>
+          el.child(this.plain(t, `data-front-${c}`, "show first", (cx) => this.change((v) => bringToFront(v, c), cx), { ink: true }).tooltip(`${name(c)} is past the panel's edge; move it to the front`)),
+        )
+        .child(arrow(`data-up-${c}`, "↑", "Move left", (cx) => this.change((v) => moveColumn(result, v, c, -1), cx), c !== rowsAt && at > 0))
+        .child(arrow(`data-down-${c}`, "↓", "Move right", (cx) => this.change((v) => moveColumn(result, v, c, 1), cx), c !== rowsAt && at < listed.length - 1));
+    };
+    const hiddenRow = (item) =>
+      h_flex()
+        .id(`data-show-${item.key}`)
+        .min_h(BUTTON)
+        .px(6)
+        .gap(8)
+        .items_center()
+        .rounded(4)
+        .cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .tooltip("Show this column again")
+        .on_click((_e, cx) => this.change(item.clear, cx))
+        .child(box(false, true))
+        .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.muted).child(item.text.replace(/ hidden$/, "")));
+    const columnsPicker = this.popover(
+      t,
+      "data-columns",
+      this.button(t, "data-columns-button", columnsLabel, null, {
+        chevron: true,
+        ink: this.menu === "data-columns",
+        tooltip: past.length > 0 ? `${plural(past.length, "column", "columns")} past the panel's edge; show, hide or move columns` : "Show, hide or move columns",
+      }),
+      [
+        this.menuHeading(t, "Left to right. Untick to hide."),
+        ...listed.map((c, at) => shownRow(c, at)),
+        ...(hiddenItems.length > 0 ? [this.menuHeading(t, "Hidden. Tick to show.")] : []),
+        ...hiddenItems.map(hiddenRow),
+      ],
+      { width: Math.min(300, Math.max(240, this.width - 2 * PAD)) },
+    );
+
+    const actions = wrapping()
+      .gap_y(4)
+      .py(2)
+      .child(this.button(t, "data-group", "group rows", (cx) => this.togglePanel("group", cx), { ink: panel === "group", tooltip: "Group the rows by one or more columns and sum, count or average the others" }))
+      .child(this.button(t, "data-copy", copying ? "copying…" : "copy table", (cx) => this.copy(cx), { enabled: !copying, tooltip: "Copy the table as you see it, tab-separated, to paste into Excel" }))
+      .child(columnsPicker);
 
     const heads = h_flex()
       .h(LINE)
@@ -698,15 +934,18 @@ export default class DataExplorer extends View {
         fitting.map((c, i) => {
           const kind = kinds[c] ?? "text";
           const sorted = shownView.sort?.column === c;
+          const words = sortWords(kind === "measure" || kind === "code" ? "number" : kind);
+          const next = sorted ? !shownView.sort.isDescending : isDescendingFirst(kind);
           return h_flex()
             .w(cellPx(c, i))
             .flex_none()
+            .items_center()
             .pr(i < fitting.length - 1 ? GAP * CHAR : 0)
             .when(alignEnd(c), (el) => el.justify_end())
             .child(
               div()
                 .id(`data-sort-${c}`)
-                .h(LINE - 2)
+                .h(BUTTON)
                 .flex()
                 .items_center()
                 .rounded(3)
@@ -715,31 +954,15 @@ export default class DataExplorer extends View {
                 .text_color(sorted ? t.foreground : t.muted)
                 .cursor_pointer()
                 .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_click((_e, cx) => this.change((v) => cycleSort(v, c, isDescendingFirst(kind)), cx))
+                .tooltip(`${(next ? words[1] : words[0]).replace(/^Sort/, "Click to sort")}`)
+                .on_click((_e, cx) => {
+                  const now = this.views.get(key) ?? view;
+                  const descending = now.sort?.column === c ? !now.sort.isDescending : isDescendingFirst(kind);
+                  this.change((v) => ({ ...v, sort: { column: c, isDescending: descending } }), cx);
+                })
                 .child(headLabel(name(c), kind, shownView, c)),
             );
         }),
-      );
-
-    const moves = h_flex()
-      .h(LINE - 2)
-      .flex_none()
-      .items_center()
-      .overflow_hidden()
-      .children(
-        fitting.map((c, i) =>
-          h_flex()
-            .w(cellPx(c, i))
-            .flex_none()
-            .pr(i < fitting.length - 1 ? GAP * CHAR : 0)
-            .when(alignEnd(c), (el) => el.justify_end())
-            .when(c !== rowsAt, (el) =>
-              el
-                .child(this.plain(t, `data-left-${c}`, "‹", (cx) => this.change((v) => moveColumn(result, v, c, -1), cx), { width: 3 * CHAR, height: LINE - 4 }).tooltip("Move left"))
-                .child(this.plain(t, `data-right-${c}`, "›", (cx) => this.change((v) => moveColumn(result, v, c, 1), cx), { width: 3 * CHAR, height: LINE - 4 }).tooltip("Move right"))
-                .child(this.plain(t, `data-hide-${c}`, "×", (cx) => this.change((v) => hideColumn(v, c), cx), { width: 3 * CHAR, height: LINE - 4 }).tooltip("Hide this column")),
-            ),
-        ),
       );
 
     const rowOf = (r) =>
@@ -772,17 +995,19 @@ export default class DataExplorer extends View {
         .id("data-changes")
         .flex_1()
         .min_h(0)
+        .gap(2)
         .overflow_y_scrollbar()
         .child(h_flex().h(LINE).flex_none().items_center().child(this.button(t, "data-back", "Back to table", (cx) => this.backToTable(cx))))
+        .child(div().pt(4).pb(2).text_size(11).text_color(t.dim).child("Changes to the view, oldest first; × takes one back."))
         .children(
           changes.map((item) =>
-            this.plain(t, `data-${item.key}`, `× ${item.text}`, (cx) => this.change(item.clear, cx), { ink: true }),
+            this.plain(t, `data-${item.key}`, `× ${item.text}`, (cx) => this.change(item.clear, cx), { ink: true }).tooltip("Take back this change only"),
           ),
         )
-        .child(this.plain(t, "data-reset", "Reset to default view", (cx) => this.reset(cx), { ink: true, underline: true }));
+        .child(div().h(6))
+        .child(h_flex().flex_none().child(this.button(t, "data-reset", "Reset to default view", (cx) => this.reset(cx), { ink: true, tooltip: "Take back every change; Undo brings them back" })));
     } else if (panel === "group") {
       const listed = [...view.order, ...view.hidden];
-      const nameWidth = Math.max(...result.columns.map((one) => one.length), 4);
       content = v_flex()
         .id("data-groups")
         .flex_1()
@@ -797,55 +1022,33 @@ export default class DataExplorer extends View {
             .child(this.button(t, "data-back", "Back to table", (cx) => this.backToTable(cx)))
             .child(this.button(t, "data-ungroup", "ungroup", (cx) => this.change((v) => ungroup(result, v), cx), { enabled: view.group !== null })),
         )
+        .child(div().pt(4).pb(2).text_size(11).text_color(t.dim).whitespace_normal().child("For each column, pick group to group by it, or what to show of it per group. Off leaves it out."))
         .children(
           listed.map((c) => {
             const role = roleOf(view, c);
-            return h_flex()
-              .h(LINE)
+            return v_flex()
               .flex_none()
-              .items_center()
-              .gap(CHAR)
-              .child(div().w(nameWidth * CHAR).flex_none().truncate().text_color(view.hidden.includes(c) ? t.dim : t.foreground).child(result.columns[c] ?? ""))
-              .children(
-                GROUP_OPTIONS.map((option) => {
-                  const available = option === "group" || canAggregate(result, c, option);
-                  const chosen = role === option || (role === null && option === "off" && view.group === null && !view.hidden.includes(c));
-                  return this.plain(
-                    t,
-                    `data-role-${c}-${option}`,
-                    option,
-                    (cx) => this.change((v) => (option === "group" ? toggleKey(result, v, c) : setAggregation(result, v, c, option)), cx),
-                    { enabled: available, ink: chosen, underline: chosen },
-                  );
-                }),
+              .pt(6)
+              .child(div().text_color(view.hidden.includes(c) ? t.dim : t.foreground).font_weight(700).whitespace_normal().child(result.columns[c] ?? ""))
+              .child(
+                h_flex()
+                  .flex_wrap()
+                  .gap(2)
+                  .children(
+                    GROUP_OPTIONS.map((option) => {
+                      const available = option === "group" || canAggregate(result, c, option);
+                      const chosen = role === option || (role === null && option === "off" && view.group === null && !view.hidden.includes(c));
+                      return this.plain(
+                        t,
+                        `data-role-${c}-${option}`,
+                        option,
+                        (cx) => this.change((v) => (option === "group" ? toggleKey(result, v, c) : setAggregation(result, v, c, option)), cx),
+                        { enabled: available, ink: chosen, underline: chosen },
+                      );
+                    }),
+                  ),
               );
           }),
-        );
-    } else if (panel === "tables") {
-      content = v_flex()
-        .id("data-list")
-        .flex_1()
-        .min_h(0)
-        .overflow_y_scrollbar()
-        .child(h_flex().h(LINE).flex_none().items_center().child(this.button(t, "data-back", "Back to table", (cx) => this.backToTable(cx))))
-        .children(
-          index.results.map((one, n) =>
-            h_flex()
-              .id(`data-table-${n}`)
-              .h(LINE)
-              .flex_none()
-              .items_center()
-              .gap(GAP * CHAR)
-              .px(CHAR / 2)
-              .rounded(3)
-              .overflow_hidden()
-              .whitespace_nowrap()
-              .cursor_pointer()
-              .hover((s) => s.bg(t.hover))
-              .on_click((_e, cx) => this.pick(one, cx))
-              .child(div().flex_none().text_color(one.id === result.id ? t.foreground : t.muted).when(one.id === result.id, (el) => el.font_weight(700)).child(entryLabel(one)))
-              .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(oneLine(one.query))),
-          ),
         );
     } else if (result.rows.length === 0) {
       content = div().text_color(t.dim).child("The table has no rows.");
@@ -877,26 +1080,25 @@ export default class DataExplorer extends View {
         .child(Scrollbar.vertical("data-rows").absolute().inset_0());
     }
 
-    return root.child(
+    return framed(
       v_flex()
         .flex_1()
         .min_h(0)
         .px(PAD)
-        .pt(6)
+        .pt(4)
         .pb(4)
         .font_family(mono)
         .child(status)
         .child(queryLine)
         .child(filterLine)
-        .child(buttons)
-        .child(columnsLine)
+        .child(actions)
         .child(heads)
-        .child(moves)
         .child(
           body
             .child(content)
-            .child(div().h(LINE).flex_none().flex().items_center().text_color(t.dim).whitespace_nowrap().child(footer))
-            .child(div().flex_1().min_h(0)),
+            .when(panel !== "group" && !(panel === "changes" && changes.length > 0), (el) =>
+              el.child(div().h(LINE).flex_none().flex().items_center().text_color(t.dim).whitespace_nowrap().child(footer)).child(div().flex_1().min_h(0)),
+            ),
         ),
     );
   }

@@ -131,3 +131,17 @@ The decisions behind the Data pane, each with its reason and the alternatives th
 ## No hint sentences
 
 - The pane has no "Click a header to sort" line. Buttons invert under the pointer, which shows what responds to a click.
+
+## Herdr panel
+
+The Data tab of the Herdr app shows the same tables, and the same sort, filter, grouping and view changes, as the terminal pane. The mouse is its main input and its controls have tooltips and pop-up lists, so it departs from the terminal pane where the terminal's limits shaped the pane. Each departure below came from a review of the panel on 02/11/2026 against dv-cds `ui/interaction.md` and `ui/content.md`.
+
+- Columns: one "N columns" button on the button line opens a list of every column, left to right. A tick box hides or shows a column, ↑ and ↓ move it, and "show first" brings a column past the panel's edge to the front; hidden columns sit under "Hidden". The button reads "3 of 4 columns" while columns are hidden or past the edge. The ‹ › × line under the heads and the columns line are gone. Reason: three unlabelled symbols under every head, on a line of their own with 20 px targets, left the user to guess what they did. Rejected alternative: a menu button on each column head. At the default panel width of 368 px it pushed two of the four columns of the `small` fixture past the edge.
+- Tables: "N tables" is a button with a pop-up list at the end of the status line, with a tick on the table shown. Reason: a list that replaces the rows hides the table while choosing, and a pop-up closes with Escape or a click outside.
+- Undo and Redo: two icon buttons in the panel header, left of the view-state control, plus Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z while the keyboard is in the panel and not in the filter field. A reset is one step, so Undo takes a reset back; this replaces "Undo reset". One stretch of typing in the filter field is one step, not one step per letter. Source: dv-cds, View state.
+- The view-state control ("Default view", "N changes") sits at the right of the panel header, so the button line keeps the actions on the table.
+- A sentence under the header says what the tab shows and for which Herdr tab, as the Files tab does: "Tables Claude ran into in rv / data-check, to sort, filter and group." Source: dv-cds, Views say what they show.
+- The status line shows the first sentence of the scope text: source, row count, complete or capped. The full scope text, with the filter and the grouping, shows on hover; the filter is also in the field below it and the grouping in the table and in "N changes". The status line and the button line wrap at a narrow panel instead of cutting text. The query line stays one line, cut at the edge, with the whole query on hover.
+- The × that clears the filter sits inside the field, at its right end, where a search field has it.
+- The group list puts each column name on a line of its own with its eight options below it, wrapping, so every option shows at the default width. One sentence above the list says how to read it. Reason: on one line the name and eight options ran past the panel's edge at 368 px.
+- Buttons and list rows are 24 px high, the dv-cds minimum for a click target. Disabled buttons are drawn at 40 % opacity.

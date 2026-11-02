@@ -15,7 +15,7 @@ On Windows, in PowerShell, from the folder of your clone of this repository:
 cd C:\git\rv\claude-code-data-explorer
 New-Item -ItemType Directory -Force "$HOME\.config\herdr-app\mods\data-explorer"
 Copy-Item herdr\data-explorer\mod.json "$HOME\.config\herdr-app\mods\data-explorer\"
-Copy-Item herdr\data-explorer\*.js, herdr\data-explorer\data.svg "$HOME\.config\herdr-app\mods\data-explorer\"
+Copy-Item herdr\data-explorer\*.js, herdr\data-explorer\*.svg "$HOME\.config\herdr-app\mods\data-explorer\"
 herdr-app check "$HOME\.config\herdr-app\mods\data-explorer"
 ```
 
@@ -25,7 +25,7 @@ On Linux:
 cd ~/git/claude-code-data-explorer
 mkdir -p ~/.config/herdr-app/mods/data-explorer
 cp herdr/data-explorer/mod.json ~/.config/herdr-app/mods/data-explorer/
-cp herdr/data-explorer/*.js herdr/data-explorer/data.svg ~/.config/herdr-app/mods/data-explorer/
+cp herdr/data-explorer/*.js herdr/data-explorer/*.svg ~/.config/herdr-app/mods/data-explorer/
 herdr-app check ~/.config/herdr-app/mods/data-explorer
 ```
 
@@ -44,12 +44,12 @@ Herdr reloads a saved layout or mod at once; `herdr-app status` lists an error w
   herdr-app do pane.split '{"direction":"right","mod":"data-explorer","props":{"terminal":"t9"}}'
   ```
 
-- It shows the table the Claude Code pane shows, else the newest. "N tables" at the end of the query line lists the tables in the folder, newest first; a click shows that table, and the panel keeps it until the Claude Code pane shows another table.
-- Click a column head to sort: names A to Z, numbers, years and dates high to low; a second click reverses. Type in the filter field to keep the rows that contain the text; × clears it.
-- ‹ and › move a column, × under a head hides it, and a column past the panel's edge comes back to the front from the columns line.
+- It shows the table the Claude Code pane shows, else the newest. The "N tables" button at the end of the status line opens the list of tables in the folder, newest first, with a tick on the one shown; a click shows that table, and the panel keeps it until the Claude Code pane shows another table.
+- Click a column head to sort: names A to Z, numbers, years and dates high to low; a second click reverses. Type in the filter field to keep the rows that contain the text; the × in the field clears it.
+- The "N columns" button opens the list of columns, left to right: untick a column to hide it, tick it under "Hidden" to show it again, ↑ and ↓ move it, and "show first" brings a column past the panel's edge to the front. The button reads "3 of 4 columns" while columns are hidden or past the edge.
 - "group rows" opens one line per column with off, group, sum, mean, min, max, count and distinct. "copy table" copies the table as you see it, tab-separated.
-- "N changes" lists every change to the view, each with its own clear button, and "Reset to default view"; after a reset the same button reads "Undo reset".
-- Each table keeps its own view while the panel runs. Escape leaves the filter field, and closes a list.
+- The header holds Undo, Redo and the view-state button. "N changes" lists every change to the view, each with its own clear button, and "Reset to default view". Undo and Redo step through every change, a reset included; Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z do the same while the keyboard is in the panel and not in the filter field. One stretch of typing in the filter field is one step.
+- Each table keeps its own view and its own Undo history while the panel runs. Escape leaves the filter field, and closes a list.
 - A terminal without a live folder, a session without tables, or a folder that does not parse gets one sentence instead of the table. When a file is only partly written, the panel keeps what it showed and reads the folder again on its next change.
 - Terminals on other machines are not shown.
 
