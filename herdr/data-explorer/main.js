@@ -290,13 +290,6 @@ export default class DataExplorer extends View {
     return this.lastFocused;
   }
 
-  where(terminal) {
-    const pane = panes().find((one) => one.terminal === terminal);
-    const space = pane ? spaces().find((one) => one.tabs.some((tab) => tab.id === pane.tab)) : undefined;
-    const tab = space?.tabs.find((one) => one.id === pane.tab);
-    return space && tab ? `${space.name} / ${tab.name}` : terminal;
-  }
-
   shownId(terminal, index) {
     const has = (id) => index.results.some((entry) => entry.id === id);
     const follow = this.follow.get(terminal);
@@ -679,18 +672,6 @@ export default class DataExplorer extends View {
       .when(controls !== null, (el) => el.children(controls));
   }
 
-  question(t, terminal) {
-    return div()
-      .flex_none()
-      .px(PAD)
-      .pt(8)
-      .text_size(SMALL)
-      .text_color(t.muted)
-      .whitespace_normal()
-      .tooltip(`Herdr terminal ${terminal}`)
-      .child(`Tables Claude ran into in ${this.where(terminal)}, to sort, filter and group.`);
-  }
-
   render(cx) {
     if (this.build !== BUILD) this.start(cx);
     const copying = this.copying === BUILD;
@@ -725,12 +706,12 @@ export default class DataExplorer extends View {
     if (terminal.includes("/")) return bare(this.sentence(t, SENTENCES.remote));
     if (!isTerminalName(terminal)) return bare(this.sentence(t, SENTENCES.bad));
     const entry = this.entries.get(terminal);
-    if (entry === undefined) return bare(this.question(t, terminal));
-    if (entry.state === "missing") return bare(this.question(t, terminal), this.sentence(t, SENTENCES.missing));
-    if (entry.state === "format") return bare(this.question(t, terminal), this.sentence(t, `The tables of this terminal have a format this panel does not read: ${entry.format}.`));
-    if (!entry.index) return bare(this.question(t, terminal), this.sentence(t, SENTENCES.unreadable));
+    if (entry === undefined) return bare();
+    if (entry.state === "missing") return bare(this.sentence(t, SENTENCES.missing));
+    if (entry.state === "format") return bare(this.sentence(t, `The tables of this terminal have a format this panel does not read: ${entry.format}.`));
+    if (!entry.index) return bare(this.sentence(t, SENTENCES.unreadable));
     const index = entry.index;
-    if (index.results.length === 0) return bare(this.question(t, terminal), this.sentence(t, SENTENCES.empty));
+    if (index.results.length === 0) return bare(this.sentence(t, SENTENCES.empty));
 
     const id = this.shownId(terminal, index);
     const meta = index.results.find((one) => one.id === id);
@@ -740,7 +721,7 @@ export default class DataExplorer extends View {
     if (!held) {
       const failed = this.failed.get(key) === meta.version;
       const text = failed ? (this.stalled === key ? SENTENCES.stalled : SENTENCES.incomplete) : `Reading ${plural(meta.count, "row", "rows")} of ${meta.source}…`;
-      return bare(this.question(t, terminal), this.sentence(t, text));
+      return bare(this.sentence(t, text));
     }
     held.used = Date.now();
     const { slot, version, count, parts, ...rest } = meta;
@@ -769,7 +750,7 @@ export default class DataExplorer extends View {
         tooltip: changes.length > 0 ? "List the changes to the view, each with its own clear button" : "The table shows the result as it came in",
       }),
     ];
-    const framed = (...children) => root.child(this.header(t, controls)).child(this.question(t, terminal)).children(children);
+    const framed = (...children) => root.child(this.header(t, controls)).children(children);
 
     const signature = viewSignature(view);
     const done = this.done && this.done.key === key && this.done.data === held.data ? this.done : null;
